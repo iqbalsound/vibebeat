@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import re
 import sys
@@ -12,16 +13,25 @@ from mutagen import File as MutagenFile
 from PySide6.QtCore import QEvent, QRectF, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog,
-                               QFileDialog, QHBoxLayout, QLabel, QListWidget,
+                               QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget,
                                QMenu, QMessageBox, QPushButton, QSizeGrip,
                                QSlider, QVBoxLayout, QWidget)
 from scipy.signal import sosfilt
 
+for _mod_dir in ("tray-and-popup", "visualizer", "skins"):
+    _p = str(Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / _mod_dir)
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from pyside6_skins import PySide6SkinManager, SKIN_LABELS  # noqa: E402
+from qt_tray_manager import VibeBeatQtTrayController  # noqa: E402
+
 # ---- About box info: edit these to your own details ----
 APP_NAME = "VibeBeat"
-APP_VERSION = "3.0.0"
-APP_DESCRIPTION = ("A simple, fast MP3 player with a graphic equalizer, playlists,\n"
-                   "album art, detachable spectrum bars and 3 themes.")
+APP_VERSION = "4.0.0"
+APP_DESCRIPTION = ("A simple, fast MP3 player with a 10-band graphic equalizer, playlists,\n"
+                   "album art, detachable smooth spectrum bars, Light/Dark/Green themes,\n"
+                   "ThemeMotion skins, multi-state tray icons, and track popups.")
 AUTHOR_NAME = "Iqbal Uddin Khan"
 AUTHOR_TITLE = "Assistant Professor | DIT-HU -- NN Site KHI"
 AUTHOR_EMAIL = "iqbalsound@yahoo.com"
@@ -32,7 +42,7 @@ SR = 44100
 BANDS = 28
 BAR_POS = 1
 REPEAT_LABELS = ["Repeat: Off", "Repeat: All", "Repeat: One"]
-AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac"}
+AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac", ".opus"}
 PLAYLIST_EXT = {".xspf", ".m3u", ".m3u8", ".pls"}
 BAR_COLORS = {"Fluorescent Green": "#39FF14", "White": "#FFFFFF",
               "Fluorescent Blue": "#04D9FF", "Fluorescent Purple": "#BC13FE"}
@@ -208,6 +218,7 @@ class Engine:
         self.pos = 0
         self.playing = False
         self.ended = False
+        self.muted = False
         self.vol = 0.7 ** 2
         self.sos = peaking_sos([0] * 10)
         self.zi = np.zeros((10, 2, 2))
@@ -263,7 +274,8 @@ class Engine:
                     x, self.zi = sosfilt(self.sos, x * self.pre, axis=0, zi=self.zi)
                 self.viz = np.concatenate(
                     (self.viz, x.mean(axis=1).astype(np.float32)))[-2048:]
-                out[:k] = x * self.vol
+                gain = 0.0 if self.muted else self.vol
+                out[:k] = x * gain
             return (np.clip(out, -1.0, 1.0) * 32767).astype(np.int16).tobytes()
 
     # --- control (called from the GUI thread) ---
@@ -314,6 +326,10 @@ class Engine:
     def set_volume(self, v):
         self.vol = float(v) ** 2
 
+    def toggle_mute(self):
+        self.muted = not self.muted
+        return self.muted
+
     def set_gains(self, gains):
         gains = [float(g) for g in gains]
         sos = peaking_sos(gains)
@@ -336,32 +352,44 @@ def spectrum(x, bands):
     mag = np.abs(np.fft.rfft(x * np.hanning(n))) / (n / 4)
     freqs = np.fft.rfftfreq(n, 1.0 / SR)
     edges = np.logspace(np.log10(40), np.log10(16000), bands + 1)
-    out = np.zeros(bands)
+    out = np.zeros(bands, dtype=np.float32)
     for i in range(bands):
         sel = (freqs >= edges[i]) & (freqs < edges[i + 1])
         if sel.any():
             out[i] = mag[sel].max()
         else:
             out[i] = mag[min(np.searchsorted(freqs, edges[i]), len(mag) - 1)]
-    db = 20 * np.log10(out + 1e-6)
+    # Perceptual high-frequency tilt so upper bands (bars 4..14 from right to left) remain responsive
+    tilt_db = np.linspace(0.0, 10.0, bands, dtype=np.float32)
+    db = 20 * np.log10(out + 1e-6) + tilt_db
     return np.clip((db + 75) / 65, 0, 1)
 
 
 class BarGraph(QWidget):
     def __init__(self, bands):
         super().__init__()
-        self.levels = np.zeros(bands)
+        self.levels = np.zeros(bands, dtype=np.float32)
+        self.peaks = np.zeros(bands, dtype=np.float32)
+        self.peak_vel = np.zeros(bands, dtype=np.float32)
         self.color = QColor(BAR_COLORS["Fluorescent Green"])
         self.segmented = False
+        self.smooth_fade = True
         self.setMinimumHeight(90)
         self.setMinimumWidth(160)
 
     def push(self, lv):
-        self.levels = np.maximum(lv, self.levels * 0.6)
+        arr = np.asarray(lv, dtype=np.float32)
+        self.levels = np.maximum(arr, self.levels * 0.72)
+        above = self.levels >= self.peaks
+        self.peaks = np.where(above, self.levels, self.peaks)
+        self.peak_vel = np.where(above, 0.0, self.peak_vel + 0.003)
+        self.peaks = np.maximum(0.0, self.peaks - self.peak_vel)
         self.update()
 
     def decay(self):
-        self.levels *= 0.88
+        self.levels *= 0.87
+        self.peak_vel += 0.003
+        self.peaks = np.maximum(0.0, self.peaks - self.peak_vel)
         self.update()
 
     def paintEvent(self, _):
@@ -377,20 +405,40 @@ class BarGraph(QWidget):
         bw = (w - gap * (n - 1)) / n
         dim = QColor(self.color)
         dim.setAlpha(35)
+        trail = QColor(self.color)
+        trail.setAlpha(60)
+        peak_col = QColor(self.color).lighter(130)
+
         seg, sgap = 7, 2
         rows = max(1, int((h + sgap) // (seg + sgap)))
         for i, v in enumerate(self.levels):
             x = m + i * (bw + gap)
+            pk = float(self.peaks[i])
             if not self.segmented:
-                bh = max(2.0, float(v) * h)
                 r = min(3.0, bw / 2)
+                if self.smooth_fade and pk > float(v):
+                    th = max(2.0, pk * h)
+                    p.setBrush(trail)
+                    p.drawRoundedRect(QRectF(x, m + h - th, bw, th), r, r)
+                bh = max(2.0, float(v) * h)
                 p.setBrush(self.color)
                 p.drawRoundedRect(QRectF(x, m + h - bh, bw, bh), r, r)
+                if self.smooth_fade and pk > 0.02:
+                    py = m + h - max(3.0, pk * h)
+                    p.setBrush(peak_col)
+                    p.drawRect(QRectF(x, py, bw, 2.0))
             else:
                 lit = int(round(float(v) * rows))
+                pk_row = min(rows - 1, int(round(pk * rows))) if pk > 0.02 else -1
                 for r_ in range(rows):
                     y = m + h - (r_ + 1) * seg - r_ * sgap
-                    p.setBrush(self.color if r_ < lit else dim)
+                    if r_ < lit:
+                        col = self.color
+                    elif self.smooth_fade and r_ == pk_row:
+                        col = peak_col
+                    else:
+                        col = dim
+                    p.setBrush(col)
                     p.drawRoundedRect(QRectF(x, y, bw, seg), 1.5, 1.5)
 
 
@@ -561,13 +609,16 @@ QSlider::handle:vertical {{
 class Player(QWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(APP_NAME)
+        self.setObjectName("vibebeat_root")
+        self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.setWindowIcon(QIcon(resource("icon.png")))
-        self.resize(600, 900)
+        self.resize(620, 920)
         self.setAcceptDrops(True)
         self.tracks, self.index, self.history = [], -1, []
         self.shuffle, self.repeat = False, 0
         self.floating = self.auto_detached = self.placed = False
+        self._last_icon_state = None
+        self._current_art = None
 
         self.engine = Engine()
         self.audio_ok = self.engine.start_device()
@@ -579,9 +630,13 @@ class Player(QWidget):
         self.art.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.art.setStyleSheet("font-size: 56px;")
         self.lbl_title = QLabel("No track loaded")
+        self.lbl_title.setObjectName("vfd_title")
         self.lbl_title.setStyleSheet("font-size: 18px; font-weight: bold;")
         self.lbl_title.setWordWrap(True)
-        self.lbl_artist, self.lbl_album = QLabel(""), QLabel("")
+        self.lbl_artist = QLabel("")
+        self.lbl_artist.setObjectName("vfd_artist")
+        self.lbl_album = QLabel("")
+        self.lbl_album.setObjectName("vfd_album")
         self.bars = BarGraph(BANDS)
         self.float_win = FloatBars(self, True)
         self.float_win.closed.connect(self.attach)
@@ -600,6 +655,7 @@ class Player(QWidget):
         self.eq_dialog = EqDialog(self)
         self.seek = QSlider(Qt.Orientation.Horizontal)
         self.time = QLabel("0:00 / 0:00")
+        self.time.setObjectName("vfd_time")
         self.volume = QSlider(Qt.Orientation.Horizontal)
         self.volume.setRange(0, 100)
         self.playlist = QListWidget()
@@ -609,75 +665,119 @@ class Player(QWidget):
         self.btn_shuffle = QPushButton("Shuffle")
         self.btn_shuffle.setCheckable(True)
         self.btn_repeat = QPushButton(REPEAT_LABELS[0])
-        btn_add, btn_folder = QPushButton("Add files"), QPushButton("Add folder")
-        btn_remove, btn_clear = QPushButton("Remove"), QPushButton("Clear")
-        btn_open_pl, btn_save_pl = QPushButton("Open playlist"), QPushButton("Save playlist")
-        btn_about = QPushButton("About")
+        self.btn_mute = QPushButton("🔊")
+        self.btn_mute.setToolTip("Mute / Unmute")
+
+        self.btn_add = QPushButton("Add files")
+        self.btn_folder = QPushButton("Add folder")
+        self.btn_remove = QPushButton("Remove")
+        self.btn_clear = QPushButton("Clear")
+        self.btn_open_pl = QPushButton("Open playlist")
+        self.btn_save_pl = QPushButton("Save playlist")
+        self.btn_about = QPushButton("About")
+
         self.theme_box = QComboBox()
         self.theme_box.addItems(list(THEMES))
 
+        self.skin_box = QComboBox()
+        for sid, label in SKIN_LABELS.items():
+            self.skin_box.addItem(label, sid)
+
+        self.motion_chk = QCheckBox("ThemeMotion")
+        self.motion_chk.setChecked(True)
+
         # --- layout ---
-        info = QVBoxLayout()
+        self.vfd_frame = QFrame()
+        self.vfd_frame.setObjectName("vfd_panel")
+        info = QVBoxLayout(self.vfd_frame)
+        info.setContentsMargins(6, 4, 6, 4)
         for w in (self.lbl_title, self.lbl_artist, self.lbl_album):
             info.addWidget(w)
         info.addStretch()
+
         top = QHBoxLayout()
         top.addWidget(self.art)
-        top.addLayout(info, 1)
+        top.addWidget(self.vfd_frame, 1)
 
-        bar_row1 = QHBoxLayout()
-        bar_row1.addWidget(QLabel("Bar colour"))
-        bar_row1.addWidget(self.color_box, 1)
-        bar_row1.addWidget(QLabel("Style"))
-        bar_row1.addWidget(self.style_box, 1)
-        bar_row2 = QHBoxLayout()
-        bar_row2.addWidget(self.btn_detach)
-        bar_row2.addWidget(self.on_top, 1)
-        bar_row3 = QHBoxLayout()
-        bar_row3.addWidget(self.auto_pop)
-        eq_row = QHBoxLayout()
-        eq_row.addWidget(QLabel("Equalizer"))
-        eq_row.addWidget(self.eq_box, 1)
-        eq_row.addWidget(self.btn_eq)
+        self.bar_row1 = QHBoxLayout()
+        self.lbl_bar_col = QLabel("Bar colour")
+        self.lbl_bar_sty = QLabel("Style")
+        self.bar_row1.addWidget(self.lbl_bar_col)
+        self.bar_row1.addWidget(self.color_box, 1)
+        self.bar_row1.addWidget(self.lbl_bar_sty)
+        self.bar_row1.addWidget(self.style_box, 1)
+
+        self.bar_row2 = QHBoxLayout()
+        self.bar_row2.addWidget(self.btn_detach)
+        self.bar_row2.addWidget(self.on_top, 1)
+
+        self.bar_row3 = QHBoxLayout()
+        self.bar_row3.addWidget(self.auto_pop)
+
+        self.eq_row = QHBoxLayout()
+        self.lbl_eq = QLabel("Equalizer")
+        self.eq_row.addWidget(self.lbl_eq)
+        self.eq_row.addWidget(self.eq_box, 1)
+        self.eq_row.addWidget(self.btn_eq)
 
         controls = QHBoxLayout()
         for b in (self.btn_prev, self.btn_play, self.btn_stop, self.btn_next,
-                  self.btn_shuffle, self.btn_repeat):
+                  self.btn_shuffle, self.btn_repeat, self.btn_mute):
             controls.addWidget(b)
+
         vol = QHBoxLayout()
-        vol.addWidget(QLabel("Volume"))
+        self.lbl_vol = QLabel("Volume")
+        self.lbl_theme = QLabel("Theme")
+        vol.addWidget(self.lbl_vol)
         vol.addWidget(self.volume)
-        vol.addWidget(QLabel("Theme"))
+        vol.addWidget(self.lbl_theme)
         vol.addWidget(self.theme_box)
+
+        skin_row = QHBoxLayout()
+        self.lbl_skin = QLabel("Skin")
+        skin_row.addWidget(self.lbl_skin)
+        skin_row.addWidget(self.skin_box, 1)
+        skin_row.addWidget(self.motion_chk)
+
         manage1, manage2 = QHBoxLayout(), QHBoxLayout()
-        for b in (btn_add, btn_folder, btn_remove, btn_clear):
+        for b in (self.btn_add, self.btn_folder, self.btn_remove, self.btn_clear):
             manage1.addWidget(b)
-        for b in (btn_open_pl, btn_save_pl, btn_about):
+        for b in (self.btn_open_pl, self.btn_save_pl, self.btn_about):
             manage2.addWidget(b)
 
         self.lay = QVBoxLayout(self)
         self.lay.addLayout(top)           # index 0
         self.lay.addWidget(self.bars)     # index 1 (BAR_POS)
-        self.lay.addLayout(bar_row1)
-        self.lay.addLayout(bar_row2)
-        self.lay.addLayout(bar_row3)
-        self.lay.addLayout(eq_row)
+        self.lay.addLayout(self.bar_row1)
+        self.lay.addLayout(self.bar_row2)
+        self.lay.addLayout(self.bar_row3)
+        self.lay.addLayout(self.eq_row)
         self.lay.addWidget(self.seek)
         self.lay.addWidget(self.time)
         self.lay.addLayout(controls)
         self.lay.addLayout(vol)
+        self.lay.addLayout(skin_row)
         self.lay.addWidget(self.playlist, 1)
         self.lay.addLayout(manage1)
         self.lay.addLayout(manage2)
 
+        # --- v4.0.0 Skin Manager + System Tray + Multi-State Icons + Track Popup ---
+        self.skin_manager = PySide6SkinManager(
+            self,
+            apply_base_theme_fn=lambda: self.apply_theme(self.theme_box.currentText()),
+        )
+        self.tray_controller = VibeBeatQtTrayController(self, icons_dir=resource("icons"))
+        self.tray_controller.commandTriggered.connect(self._on_tray_command)
+        self.skin_manager.skinChanged.connect(self._on_skin_changed)
+
         # --- signals ---
-        btn_add.clicked.connect(self.add_files)
-        btn_folder.clicked.connect(self.add_folder)
-        btn_remove.clicked.connect(self.remove_selected)
-        btn_clear.clicked.connect(self.clear_all)
-        btn_open_pl.clicked.connect(self.open_playlist)
-        btn_save_pl.clicked.connect(self.save_playlist)
-        btn_about.clicked.connect(self.show_about)
+        self.btn_add.clicked.connect(self.add_files)
+        self.btn_folder.clicked.connect(self.add_folder)
+        self.btn_remove.clicked.connect(self.remove_selected)
+        self.btn_clear.clicked.connect(self.clear_all)
+        self.btn_open_pl.clicked.connect(self.open_playlist)
+        self.btn_save_pl.clicked.connect(self.save_playlist)
+        self.btn_about.clicked.connect(self.show_about)
         self.btn_detach.clicked.connect(self.toggle_detach)
         self.on_top.toggled.connect(self.float_win.set_on_top)
         self.color_box.currentTextChanged.connect(self.set_bar_color)
@@ -687,14 +787,17 @@ class Player(QWidget):
         self.eq_dialog.changed.connect(self.on_eq_slider)
         self.btn_prev.clicked.connect(self.prev)
         self.btn_next.clicked.connect(lambda: self.next(auto=False))
-        self.btn_stop.clicked.connect(self.engine.stop)
+        self.btn_stop.clicked.connect(self.stop_playback)
         self.btn_play.clicked.connect(self.toggle)
+        self.btn_mute.clicked.connect(self.toggle_mute)
         self.btn_shuffle.toggled.connect(lambda v: setattr(self, "shuffle", v))
         self.btn_repeat.clicked.connect(self.cycle_repeat)
-        self.theme_box.currentTextChanged.connect(self.apply_theme)
+        self.theme_box.currentTextChanged.connect(self.on_theme_selected)
+        self.skin_box.currentIndexChanged.connect(self._on_skin_box_changed)
+        self.motion_chk.toggled.connect(self.skin_manager.set_thememotion)
         self.playlist.itemDoubleClicked.connect(lambda _: self.play_index(self.playlist.currentRow()))
         self.seek.sliderMoved.connect(self.engine.seek)
-        self.volume.valueChanged.connect(lambda v: self.engine.set_volume(v / 100))
+        self.volume.valueChanged.connect(self._on_volume_changed)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
@@ -702,9 +805,78 @@ class Player(QWidget):
 
         self.volume.setValue(70)
         self.load_state()
+        self._sync_icon_state("default")
         if not self.audio_ok:
             QTimer.singleShot(400, lambda: QMessageBox.warning(
                 self, APP_NAME, f"Could not open the audio output:\n{self.engine.error}"))
+
+    # ----- v4.0.0 tray, icons, skins & popup -----
+    def _sync_icon_state(self, state: str):
+        if state == self._last_icon_state:
+            return
+        self._last_icon_state = state
+        self.tray_controller.set_state(state)
+        self.skin_manager.set_playback_active(state == "playing")
+
+    def _on_tray_command(self, cmd: str, payload):
+        if cmd == "toggle-play":
+            self.toggle()
+        elif cmd == "prev-track":
+            self.prev()
+        elif cmd == "next-track":
+            self.next(auto=False)
+        elif cmd == "stop":
+            self.stop_playback()
+        elif cmd == "toggle-mute":
+            self.toggle_mute()
+        elif cmd == "set-theme":
+            self.theme_box.setCurrentText(str(payload))
+        elif cmd == "set-skin":
+            self.skin_manager.set_skin(str(payload))
+        elif cmd == "toggle-thememotion":
+            self.skin_manager.set_thememotion(bool(payload))
+        elif cmd == "toggle-detach-bars":
+            self.toggle_detach()
+        elif cmd == "quit-app":
+            self.quit_application()
+
+    def _on_skin_box_changed(self, idx: int):
+        sid = self.skin_box.itemData(idx)
+        if sid:
+            self.skin_manager.set_skin(sid)
+
+    def _on_skin_changed(self, skin_id: str, thememotion: bool):
+        is_bar = skin_id in ("minimal-top", "minimal-bottom")
+
+        # Hide full-size panels in Minimal Desktop Bar mode so the 56px bar stays compact
+        for w in (
+            self.art, self.lbl_artist, self.lbl_album,
+            self.lbl_bar_col, self.color_box, self.lbl_bar_sty, self.style_box,
+            self.btn_detach, self.on_top, self.auto_pop,
+            self.lbl_eq, self.eq_box, self.btn_eq,
+            self.seek, self.btn_shuffle, self.btn_repeat,
+            self.lbl_vol, self.volume, self.lbl_theme, self.theme_box,
+            self.motion_chk, self.playlist,
+            self.btn_add, self.btn_folder, self.btn_remove, self.btn_clear,
+            self.btn_open_pl, self.btn_save_pl, self.btn_about,
+        ):
+            w.setVisible(not is_bar)
+
+        if not self.floating:
+            self.bars.setVisible(not is_bar)
+
+        self.skin_box.blockSignals(True)
+        for i in range(self.skin_box.count()):
+            if self.skin_box.itemData(i) == skin_id:
+                self.skin_box.setCurrentIndex(i)
+                break
+        self.skin_box.blockSignals(False)
+
+        self.motion_chk.blockSignals(True)
+        self.motion_chk.setChecked(thememotion)
+        self.motion_chk.blockSignals(False)
+
+        self.tray_controller.sync_menu_state(skin_id, thememotion, self.theme_box.currentText())
 
     # ----- equalizer -----
     def show_eq(self):
@@ -753,7 +925,8 @@ class Player(QWidget):
         self.auto_detached = False
         self.bars.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
         self.lay.insertWidget(BAR_POS, self.bars)
-        self.bars.show()
+        is_bar_skin = self.skin_manager.current_skin in ("minimal-top", "minimal-bottom")
+        self.bars.setVisible(not is_bar_skin)
         self.float_win.hide()
         self.btn_detach.setText("Detach bars")
 
@@ -770,7 +943,7 @@ class Player(QWidget):
             elif self.auto_detached:
                 self.attach()
 
-    # ----- main timer: bars, position, track end -----
+    # ----- main timer: bars, position, track end, state icon -----
     def tick(self):
         eng = self.engine
         if eng.ended:
@@ -790,6 +963,17 @@ class Player(QWidget):
             self.seek.setValue(pos)
         self.time.setText(f"{fmt(pos)} / {fmt(dur)}")
 
+        # Keep taskbar & tray icon synchronized with current playback state
+        if playing:
+            if eng.muted or self.volume.value() == 0:
+                self._sync_icon_state("muted")
+            else:
+                self._sync_icon_state("playing")
+        elif eng.data is not None and pos > 0:
+            self._sync_icon_state("paused")
+        elif eng.data is not None and pos == 0 and self._last_icon_state in ("playing", "paused"):
+            self._sync_icon_state("stopped")
+
     # ----- playlist -----
     def add_paths(self, paths, autoplay=True):
         added = 0
@@ -805,7 +989,8 @@ class Player(QWidget):
 
     def add_files(self):
         files, _ = QFileDialog.getOpenFileNames(
-            self, "Add audio files", str(Path.home()), "Audio (*.mp3 *.wav *.ogg *.flac)")
+            self, "Add audio files", str(Path.home()),
+            "Audio (*.mp3 *.wav *.ogg *.flac *.m4a *.aac *.opus)")
         self.add_paths(files)
 
     def add_folder(self):
@@ -851,18 +1036,19 @@ class Player(QWidget):
         del self.tracks[row]
         self.history.clear()
         if row == self.index:
-            self.engine.stop()
+            self.stop_playback()
             self.index = -1
         elif row < self.index:
             self.index -= 1
 
     def clear_all(self):
-        self.engine.stop()
+        self.stop_playback()
         self.playlist.clear()
         self.tracks.clear()
         self.history.clear()
         self.index = -1
         self.show_meta(None)
+        self._sync_icon_state("default")
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
@@ -884,21 +1070,25 @@ class Player(QWidget):
     def show_meta(self, path):
         self.art.clear()
         self.art.setText("♪")
+        self._current_art = None
         if not path:
             self.lbl_title.setText("No track loaded")
             self.lbl_artist.setText("")
             self.lbl_album.setText("")
-            return
+            return {"title": "No track loaded", "artist": "", "album": "", "art": None}
         m = read_meta(path)
         self.lbl_title.setText(m["title"])
         self.lbl_artist.setText(m["artist"])
         self.lbl_album.setText(m["album"])
         if m["art"]:
+            self._current_art = m["art"]
             self.art.setPixmap(rounded_pixmap(m["art"], 150, 14))
+        return m
 
     def play_index(self, i, from_history=False, play=True):
         if not 0 <= i < len(self.tracks):
             return
+        self._sync_icon_state("buffering")
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         err = None
         try:
@@ -908,6 +1098,7 @@ class Player(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
         if err:
+            self._sync_icon_state("stopped")
             QMessageBox.warning(self, APP_NAME, f"Could not play this file:\n{err}")
             return
         if self.index >= 0 and not from_history and i != self.index:
@@ -915,17 +1106,38 @@ class Player(QWidget):
         self.index = i
         self.playlist.setCurrentRow(i)
         self.seek.setRange(0, self.engine.duration_ms())
-        self.show_meta(self.tracks[i])
+        meta = self.show_meta(self.tracks[i])
         if play:
             self.engine.play()
+            self._sync_icon_state("muted" if (self.engine.muted or self.volume.value() == 0) else "playing")
+            self.tray_controller.on_new_track(meta["title"], meta["artist"], self._current_art)
+        else:
+            self._sync_icon_state("default")
 
     def toggle(self):
         if self.engine.playing:
             self.engine.pause()
+            self._sync_icon_state("paused")
         elif self.index == -1:
             self.play_index(max(0, self.playlist.currentRow()))
         else:
             self.engine.play()
+            self._sync_icon_state("muted" if (self.engine.muted or self.volume.value() == 0) else "playing")
+
+    def stop_playback(self):
+        self.engine.stop()
+        self._sync_icon_state("stopped")
+
+    def toggle_mute(self):
+        muted = self.engine.toggle_mute()
+        self.btn_mute.setText("🔇" if muted else "🔊")
+        if self.engine.playing:
+            self._sync_icon_state("muted" if muted else "playing")
+
+    def _on_volume_changed(self, v: int):
+        self.engine.set_volume(v / 100)
+        if self.engine.playing:
+            self._sync_icon_state("muted" if (self.engine.muted or v == 0) else "playing")
 
     def next(self, auto=False):
         n = len(self.tracks)
@@ -934,6 +1146,7 @@ class Player(QWidget):
         if auto and self.repeat == 2:
             self.engine.seek(0)
             self.engine.play()
+            self._sync_icon_state("playing")
             return
         if self.shuffle and n > 1:
             self.play_index(random.choice([i for i in range(n) if i != self.index]))
@@ -941,7 +1154,7 @@ class Player(QWidget):
         nxt = self.index + 1
         if nxt >= n:
             if auto and self.repeat == 0:
-                self.engine.stop()
+                self.stop_playback()
                 return
             nxt = 0
         self.play_index(nxt)
@@ -959,6 +1172,11 @@ class Player(QWidget):
         self.btn_repeat.setText(REPEAT_LABELS[self.repeat])
 
     # ----- theme -----
+    def on_theme_selected(self, name):
+        self.tray_controller.sync_menu_state(self.skin_manager.current_skin, self.skin_manager.thememotion, name)
+        if self.skin_manager.current_skin == "original":
+            self.apply_theme(name)
+
     def apply_theme(self, name):
         c = THEMES.get(name, THEMES["Dark"])
         app = QApplication.instance()
@@ -997,6 +1215,8 @@ class Player(QWidget):
         data = {"tracks": self.tracks, "index": self.index,
                 "volume": self.volume.value(), "shuffle": self.shuffle,
                 "repeat": self.repeat, "theme": self.theme_box.currentText(),
+                "skin": self.skin_manager.current_skin,
+                "thememotion": self.skin_manager.thememotion,
                 "bar_color": self.color_box.currentText(),
                 "bar_style": self.style_box.currentIndex(),
                 "bar_on_top": self.on_top.isChecked(),
@@ -1014,6 +1234,7 @@ class Player(QWidget):
         except (OSError, ValueError):
             self.theme_box.setCurrentText("Dark")
             self.apply_theme("Dark")
+            self.skin_manager.set_skin("original")
             return
         self.volume.setValue(d.get("volume", 70))
         self.btn_shuffle.setChecked(d.get("shuffle", False))
@@ -1022,6 +1243,8 @@ class Player(QWidget):
         theme = d.get("theme", "Dark")
         self.theme_box.setCurrentText(theme)
         self.apply_theme(theme)
+        self.skin_manager.set_thememotion(d.get("thememotion", True))
+        self.skin_manager.set_skin(d.get("skin", "original"))
         self.color_box.setCurrentText(d.get("bar_color", "Fluorescent Green"))
         self.style_box.setCurrentIndex(d.get("bar_style", 0))
         self.on_top.setChecked(d.get("bar_on_top", True))
@@ -1042,19 +1265,32 @@ class Player(QWidget):
         if 0 <= idx < len(self.tracks):
             self.play_index(idx, play=False)
 
-    def closeEvent(self, e):
+    def quit_application(self):
         self.float_win.blockSignals(True)
         self.float_win.close()
         self.eq_dialog.close()
+        self.tray_controller.popup.hide()
+        self.tray_controller.tray.hide()
         self.save_state()
         self.engine.close()
-        super().closeEvent(e)
+        QApplication.instance().quit()
+
+    def closeEvent(self, e):
+        # Hide to System Tray so audio continues playing in background
+        if self.tray_controller.tray.isSystemTrayAvailable():
+            e.ignore()
+            self.hide()
+        else:
+            self.quit_application()
+            e.accept()
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
     app.setStyle("Fusion")
+    app.setQuitOnLastWindowClosed(False)
     w = Player()
     w.show()
     files = [a for a in sys.argv[1:] if Path(a).is_file()]

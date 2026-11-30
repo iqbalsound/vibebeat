@@ -33,52 +33,28 @@ jobs:
           python -m pip install --upgrade pip pyinstaller
           if [ -f "requirements.txt" ]; then pip install -r requirements.txt; fi
 
-          ENTRY=$(python - <<'PY'
-          import os, glob
-
-          preferred = ["main.py", "vibebeat.py", "app.py", "run.py", "player.py", "gui.py",
-                       "src/main.py", "src/vibebeat.py", "vibebeat/main.py", "vibebeat/__main__.py"]
-          for p in preferred:
-              if os.path.isfile(p):
-                  print(p)
-                  raise SystemExit(0)
-
-          ignore_dirs = {".git", ".github", "dist", "build", "venv", ".venv", "tray-and-popup", "visualizer", "skins", "icons", "packaging", "tests"}
-          candidates = []
-          for root, dirs, files in os.walk("."):
-              dirs[:] = [d for d in dirs if d not in ignore_dirs]
-              for f in sorted(files):
-                  if f.endswith(".py") and f != "setup.py":
-                      path = os.path.relpath(os.path.join(root, f), ".")
-                      try:
-                          txt = open(path, encoding="utf-8", errors="ignore").read()
-                      except Exception:
-                          txt = ""
-                      score = 0
-                      if "QApplication" in txt: score += 10
-                      if "__main__" in txt: score += 5
-                      if "QMainWindow" in txt or "QWidget" in txt: score += 3
-                      candidates.append((score, len(path), path))
-          if candidates:
-              candidates.sort(key=lambda x: (-x[0], x[1]))
-              print(candidates[0][2])
-          PY
-          )
-
-          echo "Detected Linux entry script: $ENTRY"
-          test -n "$ENTRY"
-
           DATA_ARGS=()
-          for dir in icons skins tray-and-popup visualizer assets resources styles ui; do
+          for dir in icons skins tray-and-popup visualizer; do
             if [ -d "$dir" ]; then
               DATA_ARGS+=(--add-data "${dir}:${dir}")
+            fi
+          done
+          for file in icon.png icon.ico; do
+            if [ -f "$file" ]; then
+              DATA_ARGS+=(--add-data "${file}:.")
             fi
           done
 
           pyinstaller --noconfirm --onefile --windowed \
             --name vibebeat \
+            --paths "tray-and-popup" \
+            --paths "visualizer" \
+            --paths "skins" \
+            --hidden-import qt_tray_manager \
+            --hidden-import smooth_bar_visualizer \
+            --hidden-import pyside6_skins \
             "${DATA_ARGS[@]}" \
-            "$ENTRY"
+            main.py
 
           nfpm pkg --config packaging/nfpm.yaml --packager deb --target dist/
           nfpm pkg --config packaging/nfpm.yaml --packager rpm --target dist/
@@ -108,58 +84,36 @@ jobs:
           python -m pip install --upgrade pip pyinstaller
           if [ -f "requirements.txt" ]; then pip install -r requirements.txt; fi
 
-          ENTRY=$(python - <<'PY'
-          import os
-
-          preferred = ["main.py", "vibebeat.py", "app.py", "run.py", "player.py", "gui.py",
-                       "src/main.py", "src/vibebeat.py", "vibebeat/main.py", "vibebeat/__main__.py"]
-          for p in preferred:
-              if os.path.isfile(p):
-                  print(p)
-                  raise SystemExit(0)
-
-          ignore_dirs = {".git", ".github", "dist", "build", "venv", ".venv", "tray-and-popup", "visualizer", "skins", "icons", "packaging", "tests"}
-          candidates = []
-          for root, dirs, files in os.walk("."):
-              dirs[:] = [d for d in dirs if d not in ignore_dirs]
-              for f in sorted(files):
-                  if f.endswith(".py") and f != "setup.py":
-                      path = os.path.relpath(os.path.join(root, f), ".")
-                      try:
-                          txt = open(path, encoding="utf-8", errors="ignore").read()
-                      except Exception:
-                          txt = ""
-                      score = 0
-                      if "QApplication" in txt: score += 10
-                      if "__main__" in txt: score += 5
-                      if "QMainWindow" in txt or "QWidget" in txt: score += 3
-                      candidates.append((score, len(path), path))
-          if candidates:
-              candidates.sort(key=lambda x: (-x[0], x[1]))
-              print(candidates[0][2])
-          PY
-          )
-
-          echo "Detected Windows entry script: $ENTRY"
-          test -n "$ENTRY"
-
           DATA_ARGS=()
-          for dir in icons skins tray-and-popup visualizer assets resources styles ui; do
+          for dir in icons skins tray-and-popup visualizer; do
             if [ -d "$dir" ]; then
               DATA_ARGS+=(--add-data "${dir};${dir}")
+            fi
+          done
+          for file in icon.png icon.ico; do
+            if [ -f "$file" ]; then
+              DATA_ARGS+=(--add-data "${file};.")
             fi
           done
 
           ICON_ARG=()
           if [ -f "icons/ico/vibebeat-default.ico" ]; then
             ICON_ARG=(--icon "icons/ico/vibebeat-default.ico")
+          elif [ -f "icon.ico" ]; then
+            ICON_ARG=(--icon "icon.ico")
           fi
 
           pyinstaller --noconfirm --onefile --windowed \
             --name VibeBeat \
+            --paths "tray-and-popup" \
+            --paths "visualizer" \
+            --paths "skins" \
+            --hidden-import qt_tray_manager \
+            --hidden-import smooth_bar_visualizer \
+            --hidden-import pyside6_skins \
             "${ICON_ARG[@]}" \
             "${DATA_ARGS[@]}" \
-            "$ENTRY"
+            main.py
 
       - name: Upload Windows EXE
         uses: actions/upload-artifact@v4
