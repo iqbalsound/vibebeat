@@ -14,30 +14,74 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Linux DEB & RPM (Python or Electron)
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install system dependencies & nFPM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libasound2t64 || sudo apt-get install -y libgl1 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libasound2
+          NFPM_VER="2.41.1"
+          curl -sSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/nfpm_${NFPM_VER}_Linux_x86_64.tar.gz" -o /tmp/nfpm.tar.gz
+          sudo tar -xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm
+
+      - name: Build Linux Binary, DEB & RPM
         run: |
           mkdir -p dist
-          if [ -f "package.json" ]; then
-            echo "Detected Node/Electron project"
-            if [ -f "package-lock.json" ]; then npm ci; else npm install; fi
-            sudo apt-get update && sudo apt-get install -y rpm
-            npx electron-builder --linux deb rpm --config packaging/electron-builder.yml
-          else
-            echo "Detected Python/Native project"
-            python3 -m pip install --upgrade pip pyinstaller nfpm
-            if [ -f "requirements.txt" ]; then pip install -r requirements.txt; fi
-            ENTRY=$(ls main.py vibebeat.py app.py src/main.py src/vibebeat.py 2>/dev/null | head -n 1)
-            if [ -z "$ENTRY" ]; then
-              echo "ERROR: Could not auto-detect entry .py file. Files in repo:" && ls -la
-              exit 1
+          python -m pip install --upgrade pip pyinstaller
+          if [ -f "requirements.txt" ]; then pip install -r requirements.txt; fi
+
+          ENTRY=$(python - <<'PY'
+          import os, glob
+
+          preferred = ["main.py", "vibebeat.py", "app.py", "run.py", "player.py", "gui.py",
+                       "src/main.py", "src/vibebeat.py", "vibebeat/main.py", "vibebeat/__main__.py"]
+          for p in preferred:
+              if os.path.isfile(p):
+                  print(p)
+                  raise SystemExit(0)
+
+          ignore_dirs = {".git", ".github", "dist", "build", "venv", ".venv", "tray-and-popup", "visualizer", "skins", "icons", "packaging", "tests"}
+          candidates = []
+          for root, dirs, files in os.walk("."):
+              dirs[:] = [d for d in dirs if d not in ignore_dirs]
+              for f in sorted(files):
+                  if f.endswith(".py") and f != "setup.py":
+                      path = os.path.relpath(os.path.join(root, f), ".")
+                      try:
+                          txt = open(path, encoding="utf-8", errors="ignore").read()
+                      except Exception:
+                          txt = ""
+                      score = 0
+                      if "QApplication" in txt: score += 10
+                      if "__main__" in txt: score += 5
+                      if "QMainWindow" in txt or "QWidget" in txt: score += 3
+                      candidates.append((score, len(path), path))
+          if candidates:
+              candidates.sort(key=lambda x: (-x[0], x[1]))
+              print(candidates[0][2])
+          PY
+          )
+
+          echo "Detected Linux entry script: $ENTRY"
+          test -n "$ENTRY"
+
+          DATA_ARGS=()
+          for dir in icons skins tray-and-popup visualizer assets resources styles ui; do
+            if [ -d "$dir" ]; then
+              DATA_ARGS+=(--add-data "${dir}:${dir}")
             fi
-            pyinstaller --noconfirm --onefile --windowed \
-              --name vibebeat \
-              --add-data "icons:icons" \
-              "$ENTRY"
-            nfpm pkg --config packaging/nfpm.yaml --packager deb --target dist/
-            nfpm pkg --config packaging/nfpm.yaml --packager rpm --target dist/
-          fi
+          done
+
+          pyinstaller --noconfirm --onefile --windowed \
+            --name vibebeat \
+            "${DATA_ARGS[@]}" \
+            "$ENTRY"
+
+          nfpm pkg --config packaging/nfpm.yaml --packager deb --target dist/
+          nfpm pkg --config packaging/nfpm.yaml --packager rpm --target dist/
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
@@ -52,27 +96,70 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Windows EXE (Python or Electron)
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build Windows EXE
         shell: bash
         run: |
           mkdir -p dist
-          if [ -f "package.json" ]; then
-            if [ -f "package-lock.json" ]; then npm ci; else npm install; fi
-            npx electron-builder --win nsis --config packaging/electron-builder.yml
-          else
-            python -m pip install --upgrade pip pyinstaller
-            if [ -f "requirements.txt" ]; then pip install -r requirements.txt; fi
-            ENTRY=$(ls main.py vibebeat.py app.py src/main.py src/vibebeat.py 2>/dev/null | head -n 1)
-            if [ -z "$ENTRY" ]; then
-              echo "ERROR: Could not auto-detect entry .py file. Files in repo:" && ls -la
-              exit 1
+          python -m pip install --upgrade pip pyinstaller
+          if [ -f "requirements.txt" ]; then pip install -r requirements.txt; fi
+
+          ENTRY=$(python - <<'PY'
+          import os
+
+          preferred = ["main.py", "vibebeat.py", "app.py", "run.py", "player.py", "gui.py",
+                       "src/main.py", "src/vibebeat.py", "vibebeat/main.py", "vibebeat/__main__.py"]
+          for p in preferred:
+              if os.path.isfile(p):
+                  print(p)
+                  raise SystemExit(0)
+
+          ignore_dirs = {".git", ".github", "dist", "build", "venv", ".venv", "tray-and-popup", "visualizer", "skins", "icons", "packaging", "tests"}
+          candidates = []
+          for root, dirs, files in os.walk("."):
+              dirs[:] = [d for d in dirs if d not in ignore_dirs]
+              for f in sorted(files):
+                  if f.endswith(".py") and f != "setup.py":
+                      path = os.path.relpath(os.path.join(root, f), ".")
+                      try:
+                          txt = open(path, encoding="utf-8", errors="ignore").read()
+                      except Exception:
+                          txt = ""
+                      score = 0
+                      if "QApplication" in txt: score += 10
+                      if "__main__" in txt: score += 5
+                      if "QMainWindow" in txt or "QWidget" in txt: score += 3
+                      candidates.append((score, len(path), path))
+          if candidates:
+              candidates.sort(key=lambda x: (-x[0], x[1]))
+              print(candidates[0][2])
+          PY
+          )
+
+          echo "Detected Windows entry script: $ENTRY"
+          test -n "$ENTRY"
+
+          DATA_ARGS=()
+          for dir in icons skins tray-and-popup visualizer assets resources styles ui; do
+            if [ -d "$dir" ]; then
+              DATA_ARGS+=(--add-data "${dir};${dir}")
             fi
-            pyinstaller --noconfirm --onefile --windowed \
-              --name VibeBeat \
-              --icon "icons/ico/vibebeat-default.ico" \
-              --add-data "icons;icons" \
-              "$ENTRY"
+          done
+
+          ICON_ARG=()
+          if [ -f "icons/ico/vibebeat-default.ico" ]; then
+            ICON_ARG=(--icon "icons/ico/vibebeat-default.ico")
           fi
+
+          pyinstaller --noconfirm --onefile --windowed \
+            --name VibeBeat \
+            "${ICON_ARG[@]}" \
+            "${DATA_ARGS[@]}" \
+            "$ENTRY"
 
       - name: Upload Windows EXE
         uses: actions/upload-artifact@v4

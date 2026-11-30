@@ -1,27 +1,47 @@
 """
-VibeBeat v4.0.0 — Python (PyQt6 / PySide6) System Tray, State Icons & Track Popup
-Drop-in module if VibeBeat is built with Python Qt.
+VibeBeat v4.0.0 — PySide6 (with PyQt6 fallback) System Tray, Taskbar State Icons & Track Popup
 """
 import os
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QObject
-from PyQt6.QtGui import QIcon, QAction, QActionGroup
-from PyQt6.QtWidgets import (
-    QSystemTrayIcon, QMenu, QWidget, QHBoxLayout, QVBoxLayout,
-    QLabel, QPushButton, QApplication
-)
+import sys
+
+try:
+    from PySide6.QtCore import Qt, QTimer, Signal, QObject
+    from PySide6.QtGui import QIcon, QAction, QActionGroup
+    from PySide6.QtWidgets import (
+        QSystemTrayIcon, QMenu, QWidget, QHBoxLayout, QVBoxLayout,
+        QLabel, QPushButton, QApplication
+    )
+except ImportError:
+    from PyQt6.QtCore import Qt, QTimer, pyqtSignal as Signal, QObject
+    from PyQt6.QtGui import QIcon, QAction, QActionGroup
+    from PyQt6.QtWidgets import (
+        QSystemTrayIcon, QMenu, QWidget, QHBoxLayout, QVBoxLayout,
+        QLabel, QPushButton, QApplication
+    )
+
+
+def resolve_resource_path(relative_path: str) -> str:
+    """Works both in development and inside PyInstaller --onefile bundles."""
+    base_path = getattr(sys, "_MEIPASS", os.path.abspath("."))
+    return os.path.join(base_path, relative_path)
 
 
 class TrackChangePopup(QWidget):
-    """Frameless fluorescent-green popup toast triggered when a new track starts."""
-    commandTriggered = pyqtSignal(str)
+    """Frameless fluorescent-green popup toast triggered whenever a new track starts."""
+    commandTriggered = Signal(str)
 
     def __init__(self, icons_dir: str):
-        super().__init__(None, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
+        super().__init__(
+            None,
+            Qt.WindowType.ToolTip
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedSize(360, 108)
+        self.setFixedSize(368, 112)
 
         container = QWidget(self)
-        container.setGeometry(4, 4, 352, 100)
+        container.setGeometry(4, 4, 360, 104)
         container.setStyleSheet("""
             QWidget {
                 background-color: #0b140e;
@@ -35,7 +55,7 @@ class TrackChangePopup(QWidget):
                 border: 1px solid #39FF14;
                 border-radius: 4px;
                 color: #39FF14;
-                padding: 2px 8px;
+                padding: 3px 9px;
                 font-size: 11px;
             }
             QPushButton:hover {
@@ -47,7 +67,9 @@ class TrackChangePopup(QWidget):
 
         layout = QHBoxLayout(container)
         self.icon_label = QLabel()
-        self.icon_label.setPixmap(QIcon(os.path.join(icons_dir, "png", "64x64", "vibebeat-playing.png")).pixmap(52, 52))
+        icon_file = os.path.join(icons_dir, "png", "64x64", "vibebeat-playing.png")
+        if os.path.exists(icon_file):
+            self.icon_label.setPixmap(QIcon(icon_file).pixmap(54, 54))
         layout.addWidget(self.icon_label)
 
         right = QVBoxLayout()
@@ -74,7 +96,7 @@ class TrackChangePopup(QWidget):
         self.hide_timer.setSingleShot(True)
         self.hide_timer.timeout.connect(self.hide)
 
-    def show_track(self, title: str, artist: str):
+    def show_track(self, title: str, artist: str = "VibeBeat"):
         self.title_lbl.setText(title)
         self.artist_lbl.setText(artist)
         screen_geo = QApplication.primaryScreen().availableGeometry()
@@ -85,19 +107,26 @@ class TrackChangePopup(QWidget):
 
 class VibeBeatQtTrayController(QObject):
     """Manages System Tray drop, background playback controls, and dynamic state icons."""
-    commandTriggered = pyqtSignal(str, object)
+    commandTriggered = Signal(str, object)
 
-    def __init__(self, main_window, icons_dir: str):
+    def __init__(self, main_window, icons_dir: str | None = None):
         super().__init__(main_window)
         self.main_window = main_window
-        self.icons_dir = icons_dir
+        self.icons_dir = icons_dir or resolve_resource_path("icons")
         self.state = "default"
 
+        if os.name == "nt":
+            try:
+                import ctypes
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("iqbalsound.vibebeat.v4")
+            except Exception:
+                pass
+
         self.tray = QSystemTrayIcon(self._state_icon("default"), main_window)
-        self.tray.setToolTip("VibeBeat — Ready")
+        self.tray.setToolTip("VibeBeat v4.0.0 — Ready")
         self.tray.activated.connect(self._on_tray_activated)
 
-        self.popup = TrackChangePopup(icons_dir)
+        self.popup = TrackChangePopup(self.icons_dir)
         self.popup.commandTriggered.connect(lambda cmd: self.commandTriggered.emit(cmd, None))
 
         self._build_menu()
@@ -114,9 +143,11 @@ class VibeBeatQtTrayController(QObject):
         icon = self._state_icon(state)
         self.tray.setIcon(icon)
         self.main_window.setWindowIcon(icon)
-        QApplication.instance().setWindowIcon(icon)
+        app = QApplication.instance()
+        if app is not None:
+            app.setWindowIcon(icon)
 
-    def on_new_track(self, title: str, artist: str):
+    def on_new_track(self, title: str, artist: str = "VibeBeat"):
         self.tray.setToolTip(f"VibeBeat [{self.state.upper()}] — {title}")
         self.popup.show_track(title, artist)
 

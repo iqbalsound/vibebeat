@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=VibeBeat
-Comment=VibeBeat Desktop Audio Player
+Comment=VibeBeat Desktop Audio Player v4.0.0
 Exec=/usr/bin/vibebeat %U
 Icon=vibebeat
 Terminal=false
