@@ -1,5 +1,5 @@
 """
-VibeBeat v2.0.0 — Python (PyQt6 / PySide6) System Tray, State Icons & Track Popup
+VibeBeat v4.0.0 — Python (PyQt6 / PySide6) System Tray, State Icons & Track Popup
 Drop-in module if VibeBeat is built with Python Qt.
 """
 import os

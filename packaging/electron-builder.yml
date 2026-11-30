@@ -19,7 +19,7 @@ linux:
   maintainer: iqbalsound
   synopsis: VibeBeat Desktop Audio Player with Multi-Skin & ThemeMotion
   description: >
-    VibeBeat v2.0.0 desktop music player featuring fluorescent green multi-state
+    VibeBeat v4.0.0 desktop music player featuring fluorescent green multi-state
     icons, Default/Minimal Desktop Bar/JetAudio Classic skins with ThemeMotion,
     smooth fading bar visualizer, system tray playback, and track popups.
 deb:

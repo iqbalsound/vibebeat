@@ -1,5 +1,5 @@
 /**
- * VibeBeat v2.0.0 — Electron System Tray, Taskbar Icon State & Track Popup Manager
+ * VibeBeat v4.0.0 — Electron System Tray, Taskbar Icon State & Track Popup Manager
  * Guarantees:
  *  - Fluorescent green icon pinned on taskbar & system tray across all playback states
  *  - Drop-to-tray on close/minimize while continuing playback

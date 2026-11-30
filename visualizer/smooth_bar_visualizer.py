@@ -1,5 +1,5 @@
 """
-VibeBeat v2.0.0 — Smooth & Fading Bar Graph Visualizer (PyQt6 / PySide6)
+VibeBeat v4.0.0 — Smooth & Fading Bar Graph Visualizer (PyQt6 / PySide6)
 Uses an offscreen QPixmap persistence buffer so bars fade smoothly with a
 fluorescent-green motion trail rather than snapping abruptly.
 """

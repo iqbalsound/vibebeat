@@ -1,5 +1,5 @@
 /**
- * VibeBeat v2.0.0 — Smooth & Fading Bar Graph Visualizer
+ * VibeBeat v4.0.0 — Smooth & Fading Bar Graph Visualizer
  * Features:
  *  - Exponential attack/decay smoothing (prevents jitter)
  *  - Motion-trail persistence fade (silky fluorescent-green afterglow)

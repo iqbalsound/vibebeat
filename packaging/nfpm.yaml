@@ -4,11 +4,11 @@
 name: vibebeat
 arch: amd64
 platform: linux
-version: 2.0.0
+version: 4.0.0
 section: sound
 priority: optional
 maintainer: iqbalsound <iqbalsound@users.noreply.github.com>
-description: VibeBeat Audio Player v2.0.0 with ThemeMotion Skins & System Tray
+description: VibeBeat Audio Player v4.0.0 with ThemeMotion Skins & System Tray
 homepage: https://github.com/iqbalsound/vibebeat
 license: MIT
 contents:

@@ -1,5 +1,5 @@
 /**
- * VibeBeat v2.0.0 — SkinManager + ThemeMotion Controller
+ * VibeBeat v4.0.0 — SkinManager + ThemeMotion Controller
  * Supports:
  *  - "default"     -> Default (original layout preserved)
  *  - "minimal-bar" -> Minimal Desktop Bar (dockable: "top" | "bottom")
@@ -8,7 +8,7 @@
 export class SkinManager {
   constructor(options = {}) {
     this.root = options.root || document.documentElement;
-    this.storageKey = options.storageKey || 'vibebeat.skin.v2';
+    this.storageKey = options.storageKey || 'vibebeat.skin.v4';
     this.onWindowResizeRequest = options.onWindowResizeRequest || null;
 
     this.skins = [
