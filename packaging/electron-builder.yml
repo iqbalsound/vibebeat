@@ -1,0 +1,44 @@
+appId: com.iqbalsound.vibebeat
+productName: VibeBeat
+copyright: Copyright © 2026 iqbalsound
+directories:
+  output: dist
+  buildResources: icons
+files:
+  - "**/*"
+  - "!dist/**"
+extraResources:
+  - from: icons
+    to: icons
+linux:
+  target:
+    - deb
+    - rpm
+  icon: icons/png/256x256/vibebeat-default.png
+  category: AudioVideo;Audio;Player;
+  maintainer: iqbalsound
+  synopsis: VibeBeat Desktop Audio Player with Multi-Skin & ThemeMotion
+  description: >
+    VibeBeat v2.0.0 desktop music player featuring fluorescent green multi-state
+    icons, Default/Minimal Desktop Bar/JetAudio Classic skins with ThemeMotion,
+    smooth fading bar visualizer, system tray playback, and track popups.
+deb:
+  depends:
+    - libnotify4
+    - libnss3
+    - libasound2
+rpm:
+  packageCategory: Applications/Multimedia
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: icons/ico/vibebeat-default.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  installerIcon: icons/ico/vibebeat-default.ico
+  uninstallerIcon: icons/ico/vibebeat-default.ico

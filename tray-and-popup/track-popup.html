@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: transparent;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+    .toast {
+      width: 352px;
+      height: 104px;
+      margin: 4px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(10, 18, 13, 0.96) 0%, rgba(16, 30, 21, 0.98) 100%);
+      border: 1.5px solid #39ff14;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.72), 0 0 14px rgba(57, 255, 20, 0.35);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #e8ffe4;
+      animation: slideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes slideIn {
+      from { transform: translateY(16px); opacity: 0; }
+      to   { transform: translateY(0); opacity: 1; }
+    }
+    .icon-box {
+      width: 56px;
+      height: 56px;
+      border-radius: 12px;
+      background: #0a110d;
+      border: 1.5px solid #39ff14;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 0 10px rgba(57, 255, 20, 0.3);
+    }
+    .bars {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 28px;
+    }
+    .bars span {
+      width: 4px;
+      border-radius: 2px;
+      background: #39ff14;
+      animation: eq 0.9s ease-in-out infinite alternate;
+    }
+    .bars span:nth-child(1) { height: 14px; animation-delay: 0.0s; }
+    .bars span:nth-child(2) { height: 24px; animation-delay: 0.2s; }
+    .bars span:nth-child(3) { height: 18px; animation-delay: 0.4s; }
+    .bars span:nth-child(4) { height: 26px; animation-delay: 0.15s; }
+    @keyframes eq {
+      from { transform: scaleY(0.45); }
+      to   { transform: scaleY(1.0); }
+    }
+    .info {
+      flex: 1;
+      min-width: 0;
+    }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #39ff14;
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+    .title {
+      font-size: 13.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #ffffff;
+    }
+    .artist {
+      font-size: 11.5px;
+      color: #9be892;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 6px;
+    }
+    .controls {
+      display: flex;
+      gap: 6px;
+    }
+    button {
+      background: rgba(57, 255, 20, 0.14);
+      border: 1px solid rgba(57, 255, 20, 0.45);
+      color: #39ff14;
+      border-radius: 5px;
+      padding: 2px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #39ff14;
+      color: #08100a;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="toast" id="toast">
+    <div class="icon-box">
+      <div class="bars"><span></span><span></span><span></span><span></span></div>
+    </div>
+    <div class="info">
+      <div class="badge">Now Playing • VibeBeat</div>
+      <div class="title" id="track-title">Track Title</div>
+      <div class="artist" id="track-artist">Artist Name</div>
+      <div class="controls">
+        <button onclick="sendCmd('prev-track')">⏮ Prev</button>
+        <button onclick="sendCmd('toggle-play')">⏯ Play/Pause</button>
+        <button onclick="sendCmd('next-track')">⏭ Next</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    const { ipcRenderer } = require('electron');
+    const toast = document.getElementById('toast');
+
+    function sendCmd(cmd) {
+      ipcRenderer.send('vibebeat:popup-control', cmd);
+    }
+
+    toast.addEventListener('mouseenter', () => ipcRenderer.send('vibebeat:popup-hover', true));
+    toast.addEventListener('mouseleave', () => ipcRenderer.send('vibebeat:popup-hover', false));
+
+    ipcRenderer.on('vibebeat:track-update', (_e, track) => {
+      document.getElementById('track-title').textContent = track.title;
+      document.getElementById('track-artist').textContent = track.artist;
+    });
+  </script>
+</body>
+</html>

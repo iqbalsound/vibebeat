@@ -1,0 +1,26 @@
+# Used if VibeBeat is Python/C++/Rust — builds clean .deb and .rpm packages in one command:
+#   nfpm pkg --packager deb --target dist/
+#   nfpm pkg --packager rpm --target dist/
+name: vibebeat
+arch: amd64
+platform: linux
+version: 2.0.0
+section: sound
+priority: optional
+maintainer: iqbalsound <iqbalsound@users.noreply.github.com>
+description: VibeBeat Audio Player v2.0.0 with ThemeMotion Skins & System Tray
+homepage: https://github.com/iqbalsound/vibebeat
+license: MIT
+contents:
+  - src: dist/vibebeat
+    dst: /usr/bin/vibebeat
+    file_info:
+      mode: 0755
+  - src: icons/png/256x256/vibebeat-default.png
+    dst: /usr/share/icons/hicolor/256x256/apps/vibebeat.png
+  - src: icons/png/48x48/vibebeat-default.png
+    dst: /usr/share/icons/hicolor/48x48/apps/vibebeat.png
+  - src: icons/svg/vibebeat-default.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/vibebeat.svg
+  - src: packaging/vibebeat.desktop
+    dst: /usr/share/applications/vibebeat.desktop

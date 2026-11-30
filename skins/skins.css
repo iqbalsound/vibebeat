@@ -1,0 +1,274 @@
+/* ============================================================================
+   VibeBeat v2.0.0 — Multi-Skin System + ThemeMotion Engine
+   Skins:
+     1. data-skin="default"      -> "Default" (preserves original layout)
+     2. data-skin="minimal-bar"  -> "Minimal Desktop Bar" (top or bottom dock)
+     3. data-skin="jetaudio"     -> "JetAudio Classic" (metallic rack + VFD)
+   ThemeMotion:
+     Controlled via [data-thememotion="on"] and live CSS vars --vb-energy, --vb-bass
+   ============================================================================ */
+
+:root {
+  --vb-neon: #39ff14;
+  --vb-neon-bright: #9bff82;
+  --vb-neon-dim: #1c8c0a;
+  --vb-neon-glow: rgba(57, 255, 20, 0.42);
+  --vb-bg-dark: #0a110d;
+  --vb-energy: 0.25;
+  --vb-bass: 0.20;
+  --vb-transition: all 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Smooth transition across all skins */
+#vibebeat-app,
+.vb-shell {
+  transition: var(--vb-transition);
+  position: relative;
+}
+
+/* ----------------------------------------------------------------------------
+   THEMEMOTION ENGINE (Active across Default, Minimal Bar, and JetAudio)
+   ---------------------------------------------------------------------------- */
+@keyframes vb-neon-breathe {
+  0%, 100% {
+    box-shadow:
+      0 0 calc(10px + 18px * var(--vb-energy)) rgba(57, 255, 20, 0.22),
+      inset 0 0 calc(6px + 12px * var(--vb-bass)) rgba(57, 255, 20, 0.12);
+  }
+  50% {
+    box-shadow:
+      0 0 calc(16px + 26px * var(--vb-energy)) rgba(57, 255, 20, 0.45),
+      inset 0 0 calc(10px + 16px * var(--vb-bass)) rgba(57, 255, 20, 0.22);
+  }
+}
+
+@keyframes vb-chassis-shimmer {
+  0%   { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
+  35%  { opacity: 0.22; }
+  70%  { opacity: 0.08; }
+  100% { transform: translateX(240%) skewX(-18deg); opacity: 0; }
+}
+
+[data-thememotion="on"] .vb-shell {
+  animation: vb-neon-breathe 3.2s ease-in-out infinite;
+}
+
+[data-thememotion="on"] .vb-shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(57, 255, 20, 0.09) 48%,
+    rgba(180, 255, 165, 0.16) 50%,
+    rgba(57, 255, 20, 0.09) 52%,
+    transparent 100%
+  );
+  width: 45%;
+  animation: vb-chassis-shimmer 7.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  z-index: 999;
+}
+
+[data-thememotion="on"] .vb-btn {
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+[data-thememotion="on"] .vb-btn:hover {
+  transform: translateY(-1px) scale(1.04);
+  box-shadow: 0 0 12px var(--vb-neon-glow);
+  border-color: var(--vb-neon);
+}
+
+[data-thememotion="on"] .vb-btn:active {
+  transform: scale(0.95);
+}
+
+/* ----------------------------------------------------------------------------
+   SKIN 1: DEFAULT ("Default") — Preserves original layout & all features
+   ---------------------------------------------------------------------------- */
+[data-skin="default"] .vb-shell {
+  border: 1px solid rgba(57, 255, 20, 0.35);
+  border-radius: 12px;
+}
+
+[data-skin="default"] .vb-minimal-only,
+[data-skin="default"] .vb-jetaudio-only {
+  display: none !important;
+}
+
+/* ----------------------------------------------------------------------------
+   SKIN 2: MINIMAL DESKTOP BAR ("Minimal Desktop Bar" — Top or Bottom Dock)
+   ---------------------------------------------------------------------------- */
+[data-skin="minimal-bar"] {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+[data-skin="minimal-bar"] .vb-shell {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  background: linear-gradient(180deg, rgba(14, 24, 18, 0.96) 0%, rgba(8, 14, 10, 0.98) 100%);
+  backdrop-filter: blur(14px);
+  border-left: none;
+  border-right: none;
+  z-index: 9999;
+}
+
+[data-skin="minimal-bar"][data-dock="top"] .vb-shell {
+  top: 0;
+  bottom: auto;
+  border-bottom: 1.5px solid var(--vb-neon);
+  border-top: none;
+}
+
+[data-skin="minimal-bar"][data-dock="bottom"] .vb-shell {
+  bottom: 0;
+  top: auto;
+  border-top: 1.5px solid var(--vb-neon);
+  border-bottom: none;
+}
+
+/* Hide bulky panels in Minimal Bar mode while keeping audio/playlist state active */
+[data-skin="minimal-bar"] .vb-full-panel,
+[data-skin="minimal-bar"] .vb-jetaudio-only {
+  display: none !important;
+}
+
+[data-skin="minimal-bar"] .vb-minimal-only {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-skin="minimal-bar"] .vb-track-marquee {
+  flex: 1;
+  min-width: 140px;
+  max-width: 340px;
+  color: var(--vb-neon-bright);
+  font-family: "JetBrains Mono", "Consolas", monospace;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-skin="minimal-bar"] .vb-mini-visualizer {
+  width: 130px;
+  height: 28px;
+  border-radius: 4px;
+  background: #060b08;
+  border: 1px solid rgba(57, 255, 20, 0.3);
+}
+
+/* ----------------------------------------------------------------------------
+   SKIN 3: JETAUDIO CLASSIC ("JetAudio Classic" — Metallic Rack + VFD Display)
+   ---------------------------------------------------------------------------- */
+[data-skin="jetaudio"] .vb-shell {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.02) 0px,
+      rgba(255, 255, 255, 0.02) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(180deg, #3b424c 0%, #252a31 18%, #1a1e24 82%, #111418 100%);
+  border: 2px solid #596270;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.85),
+    0 10px 28px rgba(0, 0, 0, 0.65);
+  color: #d8e2ec;
+  font-family: "Tahoma", "Segoe UI", sans-serif;
+  padding: 12px;
+}
+
+/* Recessed JetAudio VFD Fluorescent Green LCD Window */
+[data-skin="jetaudio"] .vb-vfd-screen {
+  background: radial-gradient(ellipse at center, #0c1f14 0%, #050d08 100%);
+  border: 2px inset #12161b;
+  border-radius: 5px;
+  padding: 10px 12px;
+  box-shadow:
+    inset 0 2px 10px rgba(0, 0, 0, 0.95),
+    0 0 12px rgba(57, 255, 20, 0.18);
+  color: var(--vb-neon);
+  font-family: "JetBrains Mono", "Courier New", monospace;
+}
+
+[data-skin="jetaudio"] .vb-vfd-readout {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: #82ff6b;
+  text-shadow: 0 0 6px rgba(57, 255, 20, 0.65);
+  border-bottom: 1px solid rgba(57, 255, 20, 0.22);
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+/* Tactile Silver/Chrome Hardware Transport Buttons */
+[data-skin="jetaudio"] .vb-btn {
+  background: linear-gradient(180deg, #5e6775 0%, #383e47 50%, #262b32 100%);
+  border: 1px solid #768191;
+  border-bottom-color: #14171c;
+  border-radius: 4px;
+  color: #e8f5e9;
+  font-weight: 600;
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 2px 4px rgba(0, 0, 0, 0.55);
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+[data-skin="jetaudio"] .vb-btn.active,
+[data-skin="jetaudio"] .vb-btn[aria-pressed="true"] {
+  background: linear-gradient(180deg, #1d3624 0%, #102115 100%);
+  border-color: var(--vb-neon);
+  color: var(--vb-neon);
+  box-shadow:
+    inset 0 1px 4px rgba(0, 0, 0, 0.85),
+    0 0 10px var(--vb-neon-glow);
+}
+
+/* JetAudio Knurled Rotary Dial Accent */
+[data-skin="jetaudio"] .vb-rotary-knob {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #4b525c, #23272d, #5c6470, #23272d, #4b525c);
+  border: 2px solid #16191d;
+  box-shadow:
+    0 3px 6px rgba(0, 0, 0, 0.7),
+    inset 0 1px 2px rgba(255, 255, 255, 0.35);
+  position: relative;
+}
+
+[data-skin="jetaudio"] .vb-rotary-knob::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 3px;
+  height: 9px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--vb-neon);
+  box-shadow: 0 0 6px var(--vb-neon);
+}
