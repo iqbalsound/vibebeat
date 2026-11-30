@@ -13,15 +13,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Install RPM build tools
-        run: sudo apt-get update && sudo apt-get install -y rpm
-      - name: Install dependencies & package DEB + RPM
+
+      - name: Build Linux DEB & RPM (Python or Electron)
         run: |
-          npm ci
-          npx electron-builder --linux deb rpm --config packaging/electron-builder.yml
+          mkdir -p dist
+          if [ -f "package.json" ]; then
+            echo "Detected Node/Electron project"
+            if [ -f "package-lock.json" ]; then npm ci; else npm install; fi
+            sudo apt-get update && sudo apt-get install -y rpm
+            npx electron-builder --linux deb rpm --config packaging/electron-builder.yml
+          else
+            echo "Detected Python/Native project"
+            python3 -m pip install --upgrade pip pyinstaller nfpm
+            if [ -f "requirements.txt" ]; then pip install -r requirements.txt; fi
+            ENTRY=$(ls main.py vibebeat.py app.py src/main.py src/vibebeat.py 2>/dev/null | head -n 1)
+            if [ -z "$ENTRY" ]; then
+              echo "ERROR: Could not auto-detect entry .py file. Files in repo:" && ls -la
+              exit 1
+            fi
+            pyinstaller --noconfirm --onefile --windowed \
+              --name vibebeat \
+              --add-data "icons:icons" \
+              "$ENTRY"
+            nfpm pkg --config packaging/nfpm.yaml --packager deb --target dist/
+            nfpm pkg --config packaging/nfpm.yaml --packager rpm --target dist/
+          fi
+
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -34,13 +51,29 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Install dependencies & package Windows EXE
+
+      - name: Build Windows EXE (Python or Electron)
+        shell: bash
         run: |
-          npm ci
-          npx electron-builder --win nsis --config packaging/electron-builder.yml
+          mkdir -p dist
+          if [ -f "package.json" ]; then
+            if [ -f "package-lock.json" ]; then npm ci; else npm install; fi
+            npx electron-builder --win nsis --config packaging/electron-builder.yml
+          else
+            python -m pip install --upgrade pip pyinstaller
+            if [ -f "requirements.txt" ]; then pip install -r requirements.txt; fi
+            ENTRY=$(ls main.py vibebeat.py app.py src/main.py src/vibebeat.py 2>/dev/null | head -n 1)
+            if [ -z "$ENTRY" ]; then
+              echo "ERROR: Could not auto-detect entry .py file. Files in repo:" && ls -la
+              exit 1
+            fi
+            pyinstaller --noconfirm --onefile --windowed \
+              --name VibeBeat \
+              --icon "icons/ico/vibebeat-default.ico" \
+              --add-data "icons;icons" \
+              "$ENTRY"
+          fi
+
       - name: Upload Windows EXE
         uses: actions/upload-artifact@v4
         with:
@@ -55,7 +88,7 @@ jobs:
         with:
           path: artifacts
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |
